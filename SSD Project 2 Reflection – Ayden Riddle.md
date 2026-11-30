@@ -1,6 +1,6 @@
 # SDD Project Reflection – Space Station Inventory and Resupply
 
-Nov 30, 2026 · @Auden
+Nov 30, 2026 · Ayden Riddle
 
 ## 1. How my spec changed
 
