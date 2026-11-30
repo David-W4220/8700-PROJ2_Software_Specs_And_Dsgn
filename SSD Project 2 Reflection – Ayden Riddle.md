@@ -6,7 +6,7 @@ Nov 30, 2026 · Ayden Riddle
 
 The spec nearly tripled, from our \~280-line team spec to \~810 lines, and it stopped changing on Nov 2 even though the build later exposed more gaps.
 
-**First draft (Oct 26).** We switched projects late, and our first team spec (David's `spec.md`) turned out to be too broad and vague. I had Claude analyze it in three ways: what an implementer would have to guess, which edge cases it ignored, and where the goals, requirements and acceptance criteria didn't line up. Then I had it draft `spec_ayden.md` from that analysis (\~650 lines). The new draft:
+**First draft (Oct 26).** We switched projects late, and our first team spec (`spec.md`) turned out to be too broad and vague. I had Claude analyze it in three ways: what an implementer would have to guess, which edge cases it ignored, and where the goals, requirements and acceptance criteria didn't line up. Then I had it draft `spec_ayden.md` from that analysis (\~650 lines). The new draft:
 
 - cut scope to a single station
 - condensed the goals to five, adding one for authorization and traceability
