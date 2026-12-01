@@ -68,7 +68,7 @@ As a Logistics Planner, I want to select items for a resupply mission and check 
 **Goal:** G3
 
 ### FR6 Create and Update Cargo Manifests
-As a Logistics Planner, I want to create and update cargo manifests and review mission status, so that I can track planned cargo throughout resupply. Each manifest shall identify its mission, item quantities, and version. Editing a submitted or approved manifest before dispatch shall return the mission to Draft for resubmission and reapproval.
+As a Logistics Planner, I want to create and update cargo manifests and review mission status, so that I can track planned cargo throughout resupply. Each manifest shall identify its mission, item quantities, and version. Editing a submitted or approved manifest before dispatch shall return the mission to Draft for resubmission and reapproval. Editing a submitted or approved manifest during or after submission, and before scheduled dispatch, shall return the mission back to Draft for resubmission and reapproval.
 **Goal:** G3
 
 ### FR7 Monitor Inventory from Ground Control
