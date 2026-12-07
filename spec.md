@@ -30,6 +30,7 @@ My part of the project focuses on station inventory and communication with Earth
 
 - An item's quantity cannot be negative.
 - A crew member cannot record using more than the usable amount of an item.
+- **Clarification from FR-001 formal modeling:** A supply-use request must use a positive whole-number amount. Zero or negative usage is rejected, along with any request above the available usable amount. Rejected usage does not change stock or create an accepted-use audit record.
 - A change saved while offline stays pending until Earth confirms it.
 - Sending the same update again must not apply the change twice.
 - If the station and Earth both change the same item, the system keeps both versions for review instead of replacing one without warning.
@@ -39,6 +40,8 @@ My part of the project focuses on station inventory and communication with Earth
 ### FR-001 Record Supply Use
 
 The system must let a crew member record how much of a supply item was used. It must update the available amount, show the unit, reject negative amounts or usage above what is available, and record who made the change and when.
+
+**Clarification from formal modeling:** A supply-use request must specify a positive whole-number amount. If the requested amount is greater than zero and no more than the current usable quantity, the system subtracts exactly that amount from the selected item, leaves other item quantities unchanged, and records the crew member and time of the accepted change. Zero, negative, or excessive usage requests are rejected without changing inventory or creating an accepted-use audit record. A separate action that directly sets stock to a new quantity also must never create a negative stock value, but that action is outside this formal model.
 
 **Goals:** G1
 
@@ -166,6 +169,31 @@ Scenario: Keep station and Earth changes to the same item
   And the system records the chosen location, the reason, who made the choice, and when
 ```
 
+### AC-009 Reject Zero Usage (FR-001; added after formal modeling)
+
+```gherkin
+Feature: Checking inventory amounts
+
+Scenario: A zero-use request is rejected
+  Given the station has 4 usable packs of an item
+  When a crew member tries to record using 0 packs
+  Then the system rejects the request
+  And the amount stays at 4 packs
+  And no accepted-use audit record is created
+```
+
+### AC-010 Allow Use of Exactly Available Quantity (FR-001; added after formal modeling)
+
+```gherkin
+Feature: Checking inventory amounts
+
+Scenario: A crew member uses all remaining stock
+  Given the station has 4 usable packs of an item
+  When a crew member records using 4 packs
+  Then the system shows 0 usable packs left
+  And records the crew member and time of the accepted change
+```
+
 # Nonfunctional Requirements
 
 ### NFR1 Save Inventory Changes
@@ -178,7 +206,7 @@ Related: FR-003, AC-005
 The system should prevent negative quantities and stop crew members from recording more usage than what is available.
 
 Priority: High
-Related: FR-001, AC-002, AC-003
+Related: FR-001, AC-002, AC-003, AC-009, AC-010
 
 ### NFR3 Reliable Syncing
 The system should make sure inventory updates are not applied more than once when communication comes back.
@@ -215,4 +243,3 @@ The system should display inventory quantities with their correct units so users
 
 Priority: Medium
 Related: FR-001, FR-002, AC-004
-
