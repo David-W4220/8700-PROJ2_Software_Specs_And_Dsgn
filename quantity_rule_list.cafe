@@ -1,0 +1,541 @@
+-- ================================================================
+-- quantity_rule_list.cafe
+--
+-- Requirement modelled (spec_ayden.md):
+--   "Quantity is never negative and follows the unit's countable rule"
+--   Sources: Domain Model > Unit, Domain Model > InventoryItem,
+--            FR-006, FR-030, NFR-001.
+--
+-- The model is a list of inventory items. `holds` is true when every
+-- item in the list obeys the rule. `add` adds an item only if the
+-- rule still holds; `remove` takes an item out. `use` (FR-006) and
+-- `merge` (FR-030) are the two quantity changes the requirement
+-- names; both refuse any change that would break the rule.
+--
+-- Assumptions are tagged A1..A14 and listed in full at the end.
+-- Not executed: CafeOBJ is not installed where this was written.
+-- ================================================================
+
+
+-- ================================================================
+-- UNIT
+-- ================================================================
+
+-- Unit: "Unit – `name` (pack, kg, L…), `countable`." Units are data
+-- with a fixed shape, so the module is tight (mod!).
+mod! UNIT {
+  -- A2: unit names are represented by natural-number codes.
+  pr(NAT)
+
+  -- Unit: "Unit – `name` (pack, kg, L…), `countable`." The sort of units.
+  [ Unit ]
+
+  -- Unit: "`name` (pack, kg, L…), `countable`". A unit is built from
+  -- its name code and its countable flag.
+  op unit : Nat Bool -> Unit {constr}
+
+  -- Unit: "`countable`". Reads the countable flag of a unit.
+  op countable : Unit -> Bool
+
+  -- Not from the spec: variable for the equation below.
+  var N : Nat
+  -- Not from the spec: variable for the equation below.
+  var C : Bool
+
+  -- Unit: "`countable`". The flag is the one the unit was built with.
+  eq countable(unit(N, C)) = C .
+}
+
+
+-- ================================================================
+-- QTY : the value rule for one quantity
+-- ================================================================
+
+-- Unit: "Countable units take whole numbers only; other units allow
+-- up to 3 decimals." InventoryItem: "`quantity` ≥ 0".
+mod! QTY {
+  -- A1: quantities are integers counting steps of 0.001.
+  pr(INT)
+
+  -- Unit: "Countable units take whole numbers only". The rule depends
+  -- on the unit.
+  pr(UNIT)
+
+  -- Not from the spec: variable for the equations below.
+  var U : Unit
+  -- Not from the spec: variable for the equations below.
+  var Q : Int
+
+  -- Unit: "Countable units take whole numbers only". Tests the
+  -- countable rule on its own.
+  op wholeOk : Unit Int -> Bool
+
+  -- Unit: "Countable units take whole numbers only; other units allow
+  -- up to 3 decimals." Under A1 a whole number is a multiple of 1000,
+  -- and no Int can carry a 4th decimal, so "up to 3 decimals" holds
+  -- for every Int (A1).
+  eq wholeOk(U, Q) = countable(U) implies ((Q rem 1000) == 0) .
+
+  -- InventoryItem: "`quantity` ≥ 0" together with the Unit countable
+  -- rule. True when a stored quantity is allowed for its unit.
+  op validQty : Unit Int -> Bool
+
+  -- InventoryItem: "`quantity` ≥ 0"; Unit: "Countable units take
+  -- whole numbers only".
+  eq validQty(U, Q) = (Q >= 0) and wholeOk(U, Q) .
+}
+
+
+-- ================================================================
+-- ITEM : one inventory item
+-- ================================================================
+
+-- InventoryItem: "`itemId`, `name`, `barcodes[]`, `quantity`, `unit`,
+-- ...". Only the fields this requirement needs are kept (A3).
+mod! ITEM {
+  -- The value rule from QTY.
+  pr(QTY)
+
+  -- InventoryItem: "`itemId`, ..., `quantity`, `unit`". The sort of items.
+  [ Item ]
+
+  -- InventoryItem: "`itemId`", "`unit`", "`quantity`"; plus the event
+  -- time of the last quantity change, taken from InventoryUpdate
+  -- "`eventTime`" (A4). Arguments: itemId, unit, quantity, time.
+  op item : Nat Unit Int Nat -> Item {constr}
+
+  -- InventoryItem: "`itemId`".
+  op itemId : Item -> Nat
+  -- InventoryItem: "`unit`".
+  op unitOf : Item -> Unit
+  -- InventoryItem: "`quantity`".
+  op qty : Item -> Int
+  -- InventoryUpdate: "`eventTime`" of the change that set the
+  -- quantity (A4).
+  op changedAt : Item -> Nat
+
+  -- Not from the spec: variables for the equations below.
+  vars N T : Nat
+  -- Not from the spec: variable for the equations below.
+  var U : Unit
+  -- Not from the spec: variable for the equations below.
+  var Q : Int
+
+  -- InventoryItem: "`itemId`".
+  eq itemId(item(N, U, Q, T)) = N .
+  -- InventoryItem: "`unit`".
+  eq unitOf(item(N, U, Q, T)) = U .
+  -- InventoryItem: "`quantity`".
+  eq qty(item(N, U, Q, T)) = Q .
+  -- InventoryUpdate: "`eventTime`" (A4).
+  eq changedAt(item(N, U, Q, T)) = T .
+
+  -- InventoryItem: "`quantity` ≥ 0"; Unit: "Countable units take
+  -- whole numbers only". True when one item obeys the requirement.
+  op validItem : Item -> Bool
+
+  -- InventoryItem: "`quantity` ≥ 0" + Unit countable rule, applied to
+  -- the item's own unit and quantity.
+  eq validItem(item(N, U, Q, T)) = validQty(U, Q) .
+}
+
+
+-- ================================================================
+-- INVENTORY : a list of items, the requirement, add and remove
+-- ================================================================
+
+-- Description: "Station crew record usage, moves, condition changes
+-- and stock corrections in an onboard store shared by all station
+-- devices." The store is modelled as a list of items (A5).
+mod! INVENTORY {
+  -- One item and its value rule.
+  pr(ITEM)
+
+  -- Description: "an onboard store shared by all station devices".
+  -- The sort of item collections.
+  [ ItemList ]
+
+  -- A5: the empty store.
+  op nil : -> ItemList {constr}
+  -- A5: an item placed in front of the rest of the store.
+  op cons : Item ItemList -> ItemList {constr}
+
+  -- Not from the spec: variable for the equations below.
+  var I : Item
+  -- Not from the spec: variable for the equations below.
+  var L : ItemList
+  -- Not from the spec: variable for the equations below.
+  var N : Nat
+
+  -- ---------------- the requirement ----------------
+
+  -- The requirement: "Quantity is never negative and follows the
+  -- unit's countable rule". NFR-001: "`quantity` never goes below 0".
+  -- True when every item in the list obeys the rule.
+  op holds : ItemList -> Bool
+
+  -- A6: an empty store has no quantity that can break the rule.
+  eq holds(nil) = true .
+  -- InventoryItem: "`quantity` ≥ 0" for every record, plus the Unit
+  -- countable rule.
+  eq holds(cons(I, L)) = validItem(I) and holds(L) .
+
+  -- ---------------- add only if the rule still holds ----------------
+
+  -- FR-010: "I want to create items". The new item is added only if
+  -- the requirement still holds afterwards (A7).
+  op add : Item ItemList -> ItemList
+
+  -- FR-032: Earth "enforces every permission and validation rule";
+  -- AC-032: "it is rejected and nothing changes". An invalid item is
+  -- refused and the list is unchanged (A7).
+  eq add(I, L) = if validItem(I) then cons(I, L) else L fi .
+
+  -- ---------------- remove ----------------
+
+  -- Not from the spec (A8): the spec never says that items are
+  -- deleted. This removes every item whose itemId is N.
+  op remove : Nat ItemList -> ItemList
+
+  -- A8: removing from an empty store gives an empty store.
+  eq remove(N, nil) = nil .
+  -- A8: an item with the given itemId is dropped; any other item is kept.
+  eq remove(N, cons(I, L))
+     = if itemId(I) == N then remove(N, L) else cons(I, remove(N, L)) fi .
+}
+
+
+-- ================================================================
+-- CHANGES : the quantity changes named by the requirement
+-- ================================================================
+
+-- FR-006 (usage) and FR-030 (merging a station change on Earth).
+-- NFR-001: "The onboard store serializes concurrent writes from all
+-- station devices, so each validation runs against the current
+-- quantity". Each operation below takes the current list and returns
+-- the next one, so writes happen one at a time (A9).
+mod! CHANGES {
+  -- The store, the requirement, add and remove.
+  pr(INVENTORY)
+
+  -- Not from the spec: variables for the equations below.
+  vars N M T T0 : Nat
+  -- Not from the spec: variable for the equations below.
+  var U : Unit
+  -- Not from the spec: variables for the equations below.
+  vars Q A D : Int
+  -- Not from the spec: variable for the equations below.
+  var I : Item
+  -- Not from the spec: variable for the equations below.
+  var L : ItemList
+
+  -- ---------------- usage (FR-006) ----------------
+
+  -- FR-006: "The amount must be > 0, follow the unit's countable rule,
+  -- and not exceed the current local quantity." Guard for one item.
+  op okUse : Unit Int Int -> Bool
+
+  -- FR-006: "> 0" / "follow the unit's countable rule" / "not exceed
+  -- the current local quantity". Arguments: unit, quantity, amount.
+  eq okUse(U, Q, A) = (A > 0) and wholeOk(U, A) and (A <= Q) .
+
+  -- FR-006: "I want to record how much of an item was used". Applies
+  -- one usage to one item at event time T.
+  op useItem : Item Int Nat -> Item
+
+  -- FR-006: "so that the onboard quantity stays accurate"; AC-006:
+  -- "a Usage update with quantity delta -3". A valid usage lowers the
+  -- quantity and records the event time (A4). AC-006: "the usage is
+  -- rejected / And the quantity remains 6 packs". An invalid one
+  -- changes nothing.
+  eq useItem(item(N, U, Q, T0), A, T)
+     = if okUse(U, Q, A) then item(N, U, Q - A, T) else item(N, U, Q, T0) fi .
+
+  -- FR-006 applied to the store: record usage of amount A of item M
+  -- at event time T.
+  op use : Nat Int Nat ItemList -> ItemList
+
+  -- A10: usage of an item that is not in the store changes nothing.
+  eq use(M, A, T, nil) = nil .
+  -- InventoryUpdate: "Each update `affectsItem` one InventoryItem".
+  -- Only the first item with itemId M is changed (A11).
+  eq use(M, A, T, cons(I, L))
+     = if itemId(I) == M then cons(useItem(I, A, T), L)
+       else cons(I, use(M, A, T, L)) fi .
+
+  -- ---------------- merge on Earth (FR-030) ----------------
+
+  -- FR-030: "flagged as a conflict when ... the result would be
+  -- negative". A station delta is merged only when the result stays
+  -- valid. Arguments: unit, Earth quantity, station delta.
+  op okMerge : Unit Int Int -> Bool
+
+  -- FR-030: "the result would be negative" is a conflict (A12);
+  -- Unit: "Countable units take whole numbers only" for the delta (A13).
+  eq okMerge(U, Q, D) = wholeOk(U, D) and ((Q + D) >= 0) .
+
+  -- FR-030: "Usage and receipt quantity changes from both sides are
+  -- added together rather than conflicting". Merges one station delta
+  -- into one Earth item at event time T.
+  op mergeItem : Item Int Nat -> Item
+
+  -- FR-030: "added together". AC-030: "flagged as Conflict and neither
+  -- value overwrites the other", so a conflicting delta leaves the
+  -- item unchanged (A12).
+  eq mergeItem(item(N, U, Q, T0), D, T)
+     = if okMerge(U, Q, D) then item(N, U, Q + D, T) else item(N, U, Q, T0) fi .
+
+  -- FR-030 applied to Earth's store: merge delta D for item M at
+  -- event time T.
+  op merge : Nat Int Nat ItemList -> ItemList
+
+  -- A10: a delta for an item that is not in the store changes nothing.
+  eq merge(M, D, T, nil) = nil .
+  -- InventoryUpdate: "Each update `affectsItem` one InventoryItem".
+  -- Only the first item with itemId M is changed (A11).
+  eq merge(M, D, T, cons(I, L))
+     = if itemId(I) == M then cons(mergeItem(I, D, T), L)
+       else cons(I, merge(M, D, T, L)) fi .
+}
+
+
+-- ================================================================
+-- TESTS : reductions taken from the acceptance criteria.
+-- Quantities are in steps of 0.001 (A1): 6000 = 6 packs.
+-- Times are minutes since the start of the scenario (A4).
+-- ================================================================
+
+-- Acceptance Criteria: "Unless a scenario says otherwise, it uses
+-- this data".
+open CHANGES .
+  -- Unit: "`name` (pack, kg, L…)". Sample units: pack, kit, kg.
+  ops pack kit kg : -> Unit .
+  -- Acceptance data: "Water packs: W01, 6 packs", so packs are counted.
+  eq pack = unit(1, true) .
+  -- Acceptance data: "Repair kit: K01, 1 kit", so kits are counted.
+  eq kit = unit(2, true) .
+  -- Unit: "other units allow up to 3 decimals". kg is not countable.
+  eq kg = unit(3, false) .
+
+  -- Acceptance data: W01 6 packs, F01 40 packs, K01 1 kit (ids 1, 2, 3).
+  op sample : -> ItemList .
+  -- Acceptance data, all recorded at time 0.
+  eq sample = cons(item(1, pack, 6000, 0),
+              cons(item(2, pack, 40000, 0),
+              cons(item(3, kit, 1000, 0), nil))) .
+
+  -- The acceptance data obeys the requirement.
+  --> expected: true
+  red holds(sample) .
+
+  -- A hand-built store with 1.5 packs breaks the requirement, so
+  -- `holds` can be false.
+  --> expected: false
+  red holds(cons(item(4, pack, 1500, 0), sample)) .
+
+  -- A hand-built store with -1 pack breaks the requirement.
+  --> expected: false
+  red holds(cons(item(4, pack, (0 - 1000), 0), sample)) .
+
+  -- add: a valid item is added (2.5 kg is allowed for a non-countable unit).
+  --> expected: cons(item(5, unit(3, false), 2500, 0), sample expanded)
+  red add(item(5, kg, 2500, 0), sample) .
+
+  -- add: 1.5 packs is refused, the store is unchanged.
+  --> expected: true
+  red add(item(4, pack, 1500, 0), sample) == sample .
+
+  -- add: a negative quantity is refused, the store is unchanged.
+  --> expected: true
+  red add(item(4, kg, (0 - 1), 0), sample) == sample .
+
+  -- add: 0.001 kg, the smallest value with 3 decimals, is allowed (A1).
+  --> expected: true
+  red holds(add(item(6, kg, 1, 0), sample)) .
+
+  -- remove: taking out food packets leaves water packs and the repair kit.
+  --> expected: cons(item(1, ...), cons(item(3, ...), nil))
+  red remove(2, sample) .
+
+  -- remove: an unknown itemId changes nothing.
+  --> expected: true
+  red remove(9, sample) == sample .
+
+  -- AC-006 "Valid usage": food packets 12, use 3 at minute 5, gives 9.
+  --> expected: 9000
+  red qty(useItem(item(2, pack, 12000, 0), 3000, 5)) .
+
+  -- AC-006 "Valid usage": the event time of the usage is recorded.
+  --> expected: 5
+  red changedAt(useItem(item(2, pack, 12000, 0), 3000, 5)) .
+
+  -- AC-006 "Invalid amount": 0, -1, 7 and 1.5 are rejected; water
+  -- packs remain 6.
+  --> expected: true (four times)
+  red use(1, 0, 5, sample) == sample .
+  red use(1, (0 - 1000), 5, sample) == sample .
+  red use(1, 7000, 5, sample) == sample .
+  red use(1, 1500, 5, sample) == sample .
+
+  -- FR-006 "not exceed the current local quantity": using all 6
+  -- water packs is allowed and leaves 0.
+  --> expected: true
+  red holds(use(1, 6000, 5, sample)) .
+
+  -- AC-030 "Correction meets usage" / FR-030 "the result would be
+  -- negative": Earth has 2 water packs, a synced usage of 3 is a
+  -- conflict and Earth keeps 2.
+  --> expected: 2000
+  red qty(mergeItem(item(1, pack, 2000, 0), (0 - 3000), 7)) .
+
+  -- FR-030 "added together": Earth has 2, a synced usage of 2 gives 0.
+  --> expected: 0
+  red qty(mergeItem(item(1, pack, 2000, 0), (0 - 2000), 7)) .
+
+  -- FR-030: a receipt of 20 merges on top of Earth's 6 (AC-012 restock).
+  --> expected: 26000
+  red qty(mergeItem(item(1, pack, 6000, 0), 20000, 7)) .
+
+  -- A run that mixes add, use, merge and remove keeps the requirement.
+  --> expected: true
+  red holds(remove(3, merge(1, (0 - 9000), 9,
+            use(2, 3000, 5, add(item(5, kg, 2500, 1), sample))))) .
+close
+
+
+-- ================================================================
+-- PROOF SCORES : add and remove preserve the requirement for every
+-- list, not only the test data.
+-- ================================================================
+
+-- add: holds(L) implies holds(add(I, L)). Case: the item is valid.
+open INVENTORY .
+  -- Arbitrary item and arbitrary list.
+  op i : -> Item .
+  -- Arbitrary list.
+  op l : -> ItemList .
+  -- Case split: the new item obeys the rule.
+  eq validItem(i) = true .
+  --> expected: true
+  red holds(l) implies holds(add(i, l)) .
+close
+
+-- add: holds(L) implies holds(add(I, L)). Case: the item is invalid.
+open INVENTORY .
+  -- Arbitrary item.
+  op i : -> Item .
+  -- Arbitrary list.
+  op l : -> ItemList .
+  -- Case split: the new item breaks the rule, so it is refused.
+  eq validItem(i) = false .
+  --> expected: true
+  red holds(l) implies holds(add(i, l)) .
+close
+
+-- remove: holds(L) implies holds(remove(N, L)), by induction on L.
+-- Base case: L = nil.
+open INVENTORY .
+  -- Arbitrary itemId.
+  op n : -> Nat .
+  --> expected: true
+  red holds(nil) implies holds(remove(n, nil)) .
+close
+
+-- remove, induction step, case 1: the first item has itemId n.
+open INVENTORY .
+  -- Arbitrary itemId, item and rest of the list.
+  op n : -> Nat .
+  -- Arbitrary item.
+  op i : -> Item .
+  -- Arbitrary rest of the list.
+  op l : -> ItemList .
+  -- Case split: the first item is the one being removed.
+  eq itemId(i) = n .
+  -- Sub-case: the rest of the list obeys the rule.
+  eq holds(l) = true .
+  -- Induction hypothesis: holds(l) implies holds(remove(n, l)).
+  eq holds(remove(n, l)) = true .
+  --> expected: true
+  red holds(cons(i, l)) implies holds(remove(n, cons(i, l))) .
+close
+
+-- remove, induction step, case 2: the first item has another itemId.
+open INVENTORY .
+  -- Arbitrary itemId.
+  op n : -> Nat .
+  -- Arbitrary item.
+  op i : -> Item .
+  -- Arbitrary rest of the list.
+  op l : -> ItemList .
+  -- Case split: the first item's itemId differs from n.
+  eq itemId(i) = n + 1 .
+  -- Sub-case: the rest of the list obeys the rule.
+  eq holds(l) = true .
+  -- Induction hypothesis: holds(l) implies holds(remove(n, l)).
+  eq holds(remove(n, l)) = true .
+  --> expected: true
+  red holds(cons(i, l)) implies holds(remove(n, cons(i, l))) .
+close
+
+-- remove, induction step, case 3: the rest of the list breaks the
+-- rule, so the premise is false and the implication holds.
+open INVENTORY .
+  -- Arbitrary itemId.
+  op n : -> Nat .
+  -- Arbitrary item.
+  op i : -> Item .
+  -- Arbitrary rest of the list.
+  op l : -> ItemList .
+  -- Sub-case: the rest of the list does not obey the rule.
+  eq holds(l) = false .
+  --> expected: true
+  red holds(cons(i, l)) implies holds(remove(n, cons(i, l))) .
+close
+
+
+-- ================================================================
+-- ASSUMPTIONS (not stated in spec_ayden.md)
+--
+-- A1  Quantities are integers counting steps of 0.001, so 1 whole
+--     unit = 1000. "Up to 3 decimals" means "a multiple of 0.001";
+--     a value with a 4th decimal cannot be written, so it is rejected
+--     at entry, never rounded.
+-- A2  A unit's name is represented by a natural-number code
+--     (1 = pack, 2 = kit, 3 = kg). The name plays no part in the rule.
+-- A3  Only itemId, unit, quantity and a change time are modelled;
+--     name, barcodes, condition, expiry, mass, volume, minimum,
+--     criticality and recordVersion do not affect this rule.
+--     Damaged stock still counts in the quantity.
+-- A4  Each item carries the event time (a natural number) of the
+--     change that last set its quantity. The spec puts `eventTime` on
+--     InventoryUpdate, not on InventoryItem. Times are not compared;
+--     the spec gives no ordering rule between an item's changes.
+-- A5  The store is a list. Order has no meaning, and nothing in this
+--     model stops two items with the same itemId (that is the "one
+--     record per supply type" requirement, modelled separately).
+-- A6  An empty store satisfies the requirement.
+-- A7  Creating an item (FR-010) is subject to the same rule; the spec
+--     gives no rule for a new item's starting quantity. An invalid
+--     item is refused rather than clamped or rounded.
+-- A8  `remove` exists because the task asks for it. The spec never
+--     says items can be deleted. `remove` drops every item with the
+--     given itemId.
+-- A9  NFR-001's serialized writes are modelled by applying one
+--     operation at a time to the current list. Atomicity is not
+--     modelled.
+-- A10 A usage or delta for an itemId that is not in the store has no
+--     effect (rather than being an error).
+-- A11 `use` and `merge` change only the first item with the given
+--     itemId (A5 allows duplicates).
+-- A12 "The result would be negative" (FR-030) means Earth's current
+--     quantity plus the station's delta. A conflicted delta leaves
+--     Earth's quantity unchanged; the conflict record itself is not
+--     modelled. The baseVersion and same-field conflict rules only
+--     block more merges, so they cannot break this rule and are left out.
+-- A13 A delta merged on Earth must itself obey the unit's countable
+--     rule. The spec states the countable rule only for usage amounts
+--     (FR-006); a station-validated delta satisfies it.
+-- A14 The station copy and the Earth copy are separate lists of the
+--     same shape. `use` is applied to the station list and `merge` to
+--     the Earth list; the requirement must hold on each.
+-- ================================================================
